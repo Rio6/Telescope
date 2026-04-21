@@ -18,4 +18,5 @@ while True:
    ser.write(rdata)
    tdata = ser.read(128)
    print('>', tdata)
+   if(tdata and tdata[0] in b"EWID"): continue
    sock.sendto(tdata, addr)

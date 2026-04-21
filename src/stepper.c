@@ -170,23 +170,37 @@ void stepper_task(void) {
    for(stepper_E stepper = STEPPER_0; stepper != STEPPER_COUNT; stepper++) {
       stepper_state_S *state = &stepper_states[stepper];
 
-      if(state->state == STEPPER_ACCEL) {
-         state->accel_speed += ACCEL_STEP;
-         if(ACCEL_FACTOR / state->accel_speed <= state->target_period) {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, state->target_period));
-            state->state = STEPPER_CRUISE;
-         } else {
-            ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, ACCEL_FACTOR / state->accel_speed));
-         }
+      if(
+         state->mode == STEPPER_GOTO &&
+         (state->state == STEPPER_ACCEL || state->state == STEPPER_CRUISE) &&
+         abs((int32_t) (state->count - state->target)) < state->accel_speed / (ACCEL_STEP * ACCEL_FACTOR)
+        ) {
+         state->state = STEPPER_DECCEL;
       }
 
-      if(state->state == STEPPER_DECCEL) {
-         if(state->accel_speed > ACCEL_STEP) {
-            state->accel_speed -= ACCEL_STEP;
-            ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, ACCEL_FACTOR / state->accel_speed));
-         } else {
-            stepper_stop_instant(stepper);
-         }
+      switch(state->state) {
+         case STEPPER_ACCEL:
+            state->accel_speed += ACCEL_STEP;
+            if(ACCEL_FACTOR / state->accel_speed <= state->target_period) {
+               state->accel_speed = ACCEL_FACTOR / state->target_period;
+               ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, state->target_period));
+               state->state = STEPPER_CRUISE;
+            } else {
+               ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, ACCEL_FACTOR / state->accel_speed));
+            }
+            break;
+
+         case STEPPER_DECCEL:
+            if(state->accel_speed > ACCEL_STEP) {
+               state->accel_speed -= ACCEL_STEP;
+               ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_set_period(state->timer, ACCEL_FACTOR / state->accel_speed));
+            } else {
+               stepper_stop_instant(stepper);
+            }
+            break;
+
+         default:
+            break;
       }
    }
 }
@@ -195,6 +209,9 @@ void stepper_start(stepper_E stepper) {
    stepper_state_S *state = &stepper_states[stepper];
 
    if(state->mode == STEPPER_GOTO && state->target == state->count)
+      return;
+
+   if(state->state != STEPPER_STOP)
       return;
 
    state->target_period = state->period * PULSE_WIDTH_FACTOR;
@@ -217,6 +234,7 @@ void stepper_stop(stepper_E stepper) {
 void stepper_stop_instant(stepper_E stepper) {
    stepper_state_S *state = &stepper_states[stepper];
    ESP_ERROR_CHECK_WITHOUT_ABORT(mcpwm_timer_start_stop(state->timer, MCPWM_TIMER_STOP_FULL));
+   state->state = STEPPER_STOP;
 }
 
 bool stepper_busy(stepper_E stepper) {
@@ -277,7 +295,6 @@ bool stepper_get_fault(stepper_E stepper) {
 static bool IRAM_ATTR stepper_timer_stop_callback(mcpwm_timer_handle_t timer, const mcpwm_timer_event_data_t *edata, void *user_ctx) {
    stepper_state_S *state = user_ctx;
    //gpio_set_level(state->pins.nena, 1);
-   state->state = STEPPER_STOP;
    return false;
 }
 

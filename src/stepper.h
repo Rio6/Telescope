@@ -6,7 +6,7 @@
 
 #define STEPPER_FREQ 16000
 #define STEPPER_STEPS_PER_REV 200
-#define STEPPER_FAST_RATIO 10
+#define STEPPER_FAST_RATIO 12
 
 typedef enum {
    STEPPER_0  = 0,

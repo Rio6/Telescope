@@ -22,6 +22,7 @@ static void ss_parse(ss_parser_S *parser, uint8_t byte);
 static uint32_t ss_get_payload(ss_parser_S *parser);
 static void ss_construct_resp(ss_parser_S *parser, ss_error_E error, uint32_t payload, size_t plen);
 static stepper_E ss_get_stepper(ss_parser_S *parser, bool start);
+static bool ss_check_command(ss_parser_S *parser, uint8_t max_chan, uint8_t expected_len, bool check_busy);
 static uint8_t hexify(uint8_t num);
 static uint8_t unhexify(uint8_t hex);
 
@@ -30,12 +31,6 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
    if(parser->status != SS_PARSED) return 0;
 
    // handle command
-   #define SS_CHECK(MAX_CHAN, EXPECTED_LEN) \
-   if(parser->channel <= 0 || parser->channel > (MAX_CHAN) || parser->plen != (EXPECTED_LEN)) { \
-      ss_construct_resp(parser, SS_ERR_COMMAND_LENGTH, 0, 0); \
-      break; \
-   };
-
    switch(parser->header) {
       case '+': { // AT command
          size_t resp_len = 0;
@@ -62,24 +57,24 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'F': // initialization done
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, false)) break;
          ss_construct_resp(parser, SS_OK, 0, 0);
          break;
 
       case 'e': // inquire motor board version
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, false)) break;
          ss_construct_resp(parser, SS_OK, 0x000003, 6); // 3.0
          break;
 
       case 'a': { // inquire counts per revolution
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          uint32_t cpr = stepper_cpr(ss_get_stepper(parser, true));
          ss_construct_resp(parser, SS_OK, cpr, 6);
          break;
       }
 
       case 'f': { // inquire status
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          stepper_E stepper   = ss_get_stepper(parser, true);
 
          stepper_mode_E mode   = stepper_get_mode(stepper);
@@ -98,19 +93,15 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'b': // inquire timer frequency
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, false)) break;
          ss_construct_resp(parser, SS_OK, STEPPER_FREQ, 4);
          break;
 
       case 'E': { // set position
-         SS_CHECK(2, 6);
+         if(!ss_check_command(parser, 2, 6, true)) break;
          ss_error_E error = SS_OK;
          uint32_t count = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
-            if(stepper_busy(stepper)) {
-               error = SS_ERR_NOT_STOPPED;
-               break;
-            }
             stepper_set_count(stepper, count - 0x800000);
          }
          ss_construct_resp(parser, error, 0, 0);
@@ -118,7 +109,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'G': { // set motion mode
-         SS_CHECK(3, 2);
+         if(!ss_check_command(parser, 3, 2, true)) break;
          ss_error_E error = SS_OK;
          uint32_t payload = ss_get_payload(parser);
 
@@ -128,10 +119,6 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          if(mode == STEPPER_GOTO) speed ^= 1;
 
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
-            if(stepper_busy(stepper)) {
-               error = SS_ERR_NOT_STOPPED;
-               break;
-            }
             stepper_set_mode(stepper, mode, speed, dir);
          }
          ss_construct_resp(parser, error, 0, 0);
@@ -139,14 +126,10 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'S': { // set goto target
-         SS_CHECK(2, 6);
+         if(!ss_check_command(parser, 2, 6, true)) break;
          ss_error_E error = SS_OK;
          uint32_t target = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
-            if(stepper_busy(stepper)) {
-               error = SS_ERR_NOT_STOPPED;
-               break;
-            }
             stepper_set_target(stepper, target - 0x800000);
          }
          ss_construct_resp(parser, error, 0, 0);
@@ -154,14 +137,10 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'H': { // set goto target increment
-         SS_CHECK(3, 6);
+         if(!ss_check_command(parser, 3, 6, true)) break;
          ss_error_E error = SS_OK;
          uint32_t increment = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
-            if(stepper_busy(stepper)) {
-               error = SS_ERR_NOT_STOPPED;
-               break;
-            }
             uint32_t count = stepper_get_count(stepper);
             stepper_set_target(stepper, count + increment);
          }
@@ -170,7 +149,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'I': { // set step period (T1)
-         SS_CHECK(3, 6);
+         if(!ss_check_command(parser, 3, 6, true)) break;
          uint32_t period = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             stepper_set_period(stepper, period);
@@ -180,7 +159,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'J': // start motion
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, true)) break;
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             stepper_start(stepper);
          }
@@ -188,7 +167,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          break;
 
       case 'K': // stop motion, applies brake steps
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, false)) break;
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             stepper_stop(stepper);
          }
@@ -196,7 +175,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          break;
 
       case 'L': // instant stop
-         SS_CHECK(3, 0);
+         if(!ss_check_command(parser, 3, 0, false)) break;
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             stepper_stop_instant(stepper);
          }
@@ -204,14 +183,14 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          break;
 
       case 'h': { // inquire goto target
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          uint32_t target = stepper_get_target(ss_get_stepper(parser, true));
          ss_construct_resp(parser, SS_OK, target + 0x800000, 6);
          break;
       }
 
       case 'i': { // inquire step period
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          uint32_t target = stepper_get_period(ss_get_stepper(parser, true));
          ss_construct_resp(parser, SS_OK, target, 6);
          break;
@@ -219,30 +198,30 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
 
       case 'j':    // inquire position
       case 'D':  { // inquire axis position, not sure what the difference is
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          uint32_t count = stepper_get_count(ss_get_stepper(parser, true));
          ss_construct_resp(parser, SS_OK, count + 0x800000, 6);
          break;
       }
 
       case 'g': // inquire high speed ratio
-         SS_CHECK(2, 0);
+         if(!ss_check_command(parser, 2, 0, false)) break;
          ss_construct_resp(parser, SS_OK, STEPPER_FAST_RATIO, 2);
          break;
 
       // not implemented
       case 'M': // set brake point increment
-         SS_CHECK(3, 6);
+         if(!ss_check_command(parser, 3, 6, false)) break;
          ss_construct_resp(parser, SS_OK, 0, 0);
          break;
 
       case 'O': // aux switch
-         SS_CHECK(3, 1);
+         if(!ss_check_command(parser, 3, 1, false)) break;
          ss_construct_resp(parser, SS_OK, 0, 0);
          break;
 
       case 'P': // set autoguide speed
-         SS_CHECK(3, 1);
+         if(!ss_check_command(parser, 3, 1, false)) break;
          ss_construct_resp(parser, SS_OK, 0, 0);
          break;
 
@@ -348,6 +327,22 @@ static stepper_E ss_get_stepper(ss_parser_S *parser, bool start) {
          return STEPPER_DE;
       return STEPPER_COUNT;
    }
+}
+
+static bool ss_check_command(ss_parser_S *parser, uint8_t max_chan, uint8_t expected_len, bool check_busy) {
+   if(parser->channel <= 0 || parser->channel > max_chan || parser->plen != expected_len) {
+      ss_construct_resp(parser, SS_ERR_COMMAND_LENGTH, 0, 0);
+      return false;
+   }
+   if(check_busy) {
+      for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
+         if(stepper_busy(stepper)) {
+            ss_construct_resp(parser, SS_ERR_NOT_STOPPED, 0, 0);
+            return false;
+         }
+      }
+   }
+   return true;
 }
 
 static uint8_t hexify(uint8_t num) {
