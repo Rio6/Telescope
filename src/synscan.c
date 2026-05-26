@@ -142,7 +142,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          uint32_t increment = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             uint32_t count = stepper_get_count(stepper);
-            stepper_set_target(stepper, count + increment);
+            stepper_set_target(stepper, count + increment - 0x800000);
          }
          ss_construct_resp(parser, error, 0, 0);
          break;
