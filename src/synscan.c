@@ -283,7 +283,7 @@ static void ss_parse(ss_parser_S *parser, uint8_t byte) {
    }
 
    // better lose data than overflow buffer
-   if(parser->plen > sizeof(parser->payload)) {
+   if(parser->plen >= sizeof(parser->payload)) {
       parser->plen = 0;
    }
 }
