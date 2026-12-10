@@ -94,7 +94,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
 
       case 'b': // inquire timer frequency
          if(!ss_check_command(parser, 3, 0, false)) break;
-         ss_construct_resp(parser, SS_OK, STEPPER_FREQ, 4);
+         ss_construct_resp(parser, SS_OK, STEPPER_FREQ, 6);
          break;
 
       case 'E': { // set position
@@ -142,7 +142,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
          uint32_t increment = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             uint32_t count = stepper_get_count(stepper);
-            stepper_set_target(stepper, count + increment - 0x800000);
+            stepper_set_target(stepper, stepper_get_dir(stepper) == STEPPER_CCW ? count - increment : count + increment);
          }
          ss_construct_resp(parser, error, 0, 0);
          break;
