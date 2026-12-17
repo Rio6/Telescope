@@ -149,7 +149,7 @@ size_t ss_handle_byte(ss_parser_S *parser, uint8_t byte) {
       }
 
       case 'I': { // set step period (T1)
-         if(!ss_check_command(parser, 3, 6, true)) break;
+         if(!ss_check_command(parser, 3, 6, false)) break;
          uint32_t period = ss_get_payload(parser);
          for(stepper_E stepper = ss_get_stepper(parser, true); stepper != ss_get_stepper(parser, false); stepper++) {
             stepper_set_period(stepper, period);

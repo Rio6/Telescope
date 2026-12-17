@@ -205,6 +205,13 @@ void stepper_task(void) {
    }
 }
 
+static uint32_t stepper_calc_target_period(const stepper_state_S *state) {
+   uint32_t target_period = state->period * PULSE_WIDTH_FACTOR;
+   if(state->speed == STEPPER_FAST && target_period >= STEPPER_FAST_RATIO)
+      target_period /= STEPPER_FAST_RATIO;
+   return target_period;
+}
+
 void stepper_start(stepper_E stepper) {
    stepper_state_S *state = &stepper_states[stepper];
 
@@ -214,10 +221,7 @@ void stepper_start(stepper_E stepper) {
    if(state->state != STEPPER_STOP)
       return;
 
-   state->target_period = state->period * PULSE_WIDTH_FACTOR;
-   if(state->speed == STEPPER_FAST && state->target_period >= STEPPER_FAST_RATIO)
-      state->target_period /= STEPPER_FAST_RATIO;
-
+   state->target_period = stepper_calc_target_period(state);
    state->accel_speed = ACCEL_STOP;
    state->state = STEPPER_ACCEL;
 
@@ -254,7 +258,13 @@ uint32_t stepper_get_count(stepper_E stepper) {
 }
 
 void stepper_set_period(stepper_E stepper, uint32_t period) {
-   stepper_states[stepper].period = period;
+   stepper_state_S *state = &stepper_states[stepper];
+   state->period = period;
+
+   if(state->state == STEPPER_ACCEL || state->state == STEPPER_CRUISE) {
+      state->target_period = stepper_calc_target_period(state);
+      state->state = STEPPER_ACCEL;
+   }
 }
 
 void stepper_set_target(stepper_E stepper, uint32_t target) {
